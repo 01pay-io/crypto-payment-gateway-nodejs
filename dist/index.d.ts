@@ -106,6 +106,7 @@ export declare class OnePay {
     #private;
     constructor(apiKey: string, opts: ClientOptions);
     coins(): Promise<Coin[]>;
+    /** The same orderId returns the same checkout, a paid or expired one too: look at status, and use a new orderId for a new payment. */
     createCheckout(p: {
         orderId: string;
         amountUsd: number;

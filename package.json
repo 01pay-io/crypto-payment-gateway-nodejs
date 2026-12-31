@@ -1,6 +1,6 @@
 {
   "name": "@01pay/sdk",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "01Pay crypto payments API client: checkouts, H2H invoices, payouts, webhook verification. No dependencies.",
   "type": "module",
   "main": "dist/index.js",

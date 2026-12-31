@@ -3,7 +3,7 @@ name: Bug
 about: Something does not work
 ---
 
-**Versions** (Node.js and TypeScript, operating system, this package: 1.0.0)
+**Versions** (Node.js and TypeScript, operating system, this package: 1.0.1)
 
 **What happens, and what you expected**
 

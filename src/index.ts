@@ -62,6 +62,7 @@ export class OnePay {
   async coins(): Promise<Coin[]> { return (await this.#call<{ items: Coin[] }>('GET', '/v1/coins')).items; }
 
   /* ── hosted checkout: send the buyer to pay_url ── */
+  /** The same orderId returns the same checkout, a paid or expired one too: look at status, and use a new orderId for a new payment. */
   createCheckout(p: { orderId: string; amountUsd: number; description?: string; coins?: string[]; successUrl?: string; cancelUrl?: string; callbackUrl?: string }): Promise<Checkout> {
     return this.#call('POST', '/v1/checkouts', { order_id: p.orderId, amount_usd: p.amountUsd, description: p.description, coins: p.coins, success_url: p.successUrl, cancel_url: p.cancelUrl, callback_url: p.callbackUrl });
   }
@@ -84,7 +85,7 @@ export class OnePay {
     if (q.customerId) qs.set('customer_id', q.customerId);
     if (q.limit) qs.set('limit', String(q.limit));
     if (q.before) qs.set('before', q.before);
-    return (await this.#call<{ items: StaticDeposit[] }>('GET', `/v1/static-wallets/deposits${qs.size ? '?' + qs : ''}`)).items;
+    return (await this.#call<{ items: StaticDeposit[] }>('GET', `/v1/static-wallets/deposits${String(qs) && '?' + qs}`)).items;
   }
 
   /* ── invoices (H2H with the coin chosen up front) ── */
@@ -97,7 +98,7 @@ export class OnePay {
     if (q.orderId) qs.set('order_id', q.orderId);
     if (q.status) qs.set('status', q.status);
     if (q.limit) qs.set('limit', String(q.limit));
-    return (await this.#call<{ items: Invoice[] }>('GET', '/v1/invoices' + (qs.size ? `?${qs}` : ''))).items;
+    return (await this.#call<{ items: Invoice[] }>('GET', '/v1/invoices' + (String(qs) && `?${qs}`))).items;
   }
 
   /* ── balance and withdrawals ── */
@@ -114,13 +115,16 @@ export class OnePay {
   async #call<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
     let res: Response;
     try {
+      // redirect 'manual': edge runtimes refuse 'error'. A redirect is refused below.
       res = await this.#fetch(this.#base + path, {
-        method, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(this.#timeout),
-        headers: { authorization: `Bearer ${this.#key}`, accept: 'application/json', ...(body !== undefined ? { 'content-type': 'application/json' } : {}), 'user-agent': '01pay-node/1.0', ...headers },
+        method, redirect: 'manual', signal: AbortSignal.timeout(this.#timeout),
+        headers: { authorization: `Bearer ${this.#key}`, accept: 'application/json', ...(body !== undefined ? { 'content-type': 'application/json' } : {}), 'user-agent': '01pay-node/1.0.1', ...headers },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
     } catch (e) { throw new OnePayError(`Network error: ${(e as Error).message}`); }
-    const text = await readCapped(res);
+    if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) throw new OnePayError('Redirects are not followed.', res.status);
+    let text: string;
+    try { text = await readCapped(res); } catch (e) { throw e instanceof OnePayError ? e : new OnePayError(`Network error: ${(e as Error).message}`, res.status); }
     let data: any = null;
     try { data = text ? JSON.parse(text) : null; } catch { throw new OnePayError('Response is not JSON.', res.status); }
     if (!res.ok) throw new OnePayError(String(data?.message ?? `HTTP ${res.status}`), res.status, data?.error ?? null);
@@ -146,6 +150,12 @@ async function readCapped(res: Response): Promise<string> {
 }
 
 /* ── webhooks ── */
+/** Node 18 keeps Web Crypto in a module; everywhere else it is a global. The name in a variable: bundlers for the edge must not look for it. */
+async function webCrypto(): Promise<Crypto> {
+  if (globalThis.crypto?.subtle) return globalThis.crypto;
+  const node = 'node:crypto';
+  return (await import(node)).webcrypto;
+}
 const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
 function sameText(a: string, b: string) {
   if (a.length !== b.length) return false;
@@ -154,7 +164,7 @@ function sameText(a: string, b: string) {
 }
 const header = (h: Headers | Record<string, string | string[] | undefined>, name: string) => {
   if (typeof (h as Headers).get === 'function') return (h as Headers).get(name) ?? '';
-  const v = (h as Record<string, string | string[] | undefined>)[name] ?? (h as Record<string, string | string[] | undefined>)[name.toLowerCase()];
+  const v = Object.entries(h as Record<string, string | string[] | undefined>).find(([k]) => k.toLowerCase() === name)?.[1];
   return Array.isArray(v) ? v[0] ?? '' : v ?? '';
 };
 
@@ -168,8 +178,9 @@ export async function verifyWebhook(rawBody: string, headers: Headers | Record<s
   const sig = header(headers, 'x-01pay-signature');
   if (!/^\d{9,12}$/.test(ts) || !sig.startsWith('v1=')) throw new OnePayError('Webhook: missing signature headers.');
   if (Math.abs(Date.now() / 1000 - Number(ts)) > toleranceSec) throw new OnePayError('Webhook: timestamp outside the allowed window.');
-  const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const want = 'v1=' + hex(await crypto.subtle.sign('HMAC', key, enc.encode(`${ts}.${rawBody}`)));
+  const { subtle } = await webCrypto();
+  const key = await subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const want = 'v1=' + hex(await subtle.sign('HMAC', key, enc.encode(`${ts}.${rawBody}`)));
   if (!sameText(want, sig)) throw new OnePayError('Webhook: bad signature.');
   const ev = JSON.parse(rawBody) as WebhookEvent;
   if (ev?.id !== header(headers, 'x-01pay-event-id')) throw new OnePayError('Webhook: event id mismatch.');
