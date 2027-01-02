@@ -6,7 +6,7 @@
 
 export type Coin = { chain: string; network: string; ticker: string; coin: string; decimals: number; minUsd: number; native: boolean; memo: string | null };
 
-export type Invoice = {
+export type Invoice = PriceView & {
   id: string; order_id: string; checkout_id: string | null; status: string; description: string | null;
   amount_usd: number; network: string; network_name: string; coin: string; ticker: string;
   amount: string; amount_units: string; received: string; received_units: string; seen: string;
@@ -14,7 +14,14 @@ export type Invoice = {
   expires_at: string; paid_at: string | null; created_at: string; success_url: string | null; pay_url: string;
 };
 
-export type Checkout = {
+/** On an order opened in another currency: its price and the rate used, dollars for one unit. */
+type PriceView = { price_amount?: number; price_currency?: string; price_rate?: number };
+type Dollars = { amountUsd: number; priceAmount?: undefined; priceCurrency?: undefined };
+/** A price in the shop's own currency; the gateway turns it into dollars once, when the order is opened. */
+type OwnPrice = { priceAmount: number; priceCurrency: string; amountUsd?: undefined };
+export type Currency = { currency: string; usd: number };
+
+export type Checkout = PriceView & {
   id: string; order_id: string; status: string; amount_usd: number; description: string | null;
   coins: string[]; can_change_coin: boolean; invoice: Invoice | null;
   pay_url: string; success_url: string | null; cancel_url: string | null; expires_at: string; created_at: string;
@@ -60,11 +67,13 @@ export class OnePay {
 
   /* ── coins ── */
   async coins(): Promise<Coin[]> { return (await this.#call<{ items: Coin[] }>('GET', '/v1/coins')).items; }
+  /** The currencies a price may be in now, and the dollars for one unit of each. */
+  async currencies(): Promise<Currency[]> { return (await this.#call<{ items: Currency[] }>('GET', '/v1/currencies')).items; }
 
   /* ── hosted checkout: send the buyer to pay_url ── */
   /** The same orderId returns the same checkout, a paid or expired one too: look at status, and use a new orderId for a new payment. */
-  createCheckout(p: { orderId: string; amountUsd: number; description?: string; coins?: string[]; successUrl?: string; cancelUrl?: string; callbackUrl?: string }): Promise<Checkout> {
-    return this.#call('POST', '/v1/checkouts', { order_id: p.orderId, amount_usd: p.amountUsd, description: p.description, coins: p.coins, success_url: p.successUrl, cancel_url: p.cancelUrl, callback_url: p.callbackUrl });
+  createCheckout(p: (Dollars | OwnPrice) & { orderId: string; description?: string; coins?: string[]; successUrl?: string; cancelUrl?: string; callbackUrl?: string }): Promise<Checkout> {
+    return this.#call('POST', '/v1/checkouts', { order_id: p.orderId, amount_usd: p.amountUsd, price_amount: p.priceAmount, price_currency: p.priceCurrency, description: p.description, coins: p.coins, success_url: p.successUrl, cancel_url: p.cancelUrl, callback_url: p.callbackUrl });
   }
   getCheckout(id: string): Promise<Checkout> { return this.#call('GET', `/v1/checkouts/${checkId(id)}`); }
   /** H2H: open the invoice for the coin the buyer picked on your own page. */
@@ -89,8 +98,8 @@ export class OnePay {
   }
 
   /* ── invoices (H2H with the coin chosen up front) ── */
-  createInvoice(p: { orderId: string; amountUsd: number; network: string; coin: string; description?: string; successUrl?: string; callbackUrl?: string }): Promise<Invoice> {
-    return this.#call('POST', '/v1/invoices', { order_id: p.orderId, amount_usd: p.amountUsd, network: p.network, coin: p.coin, description: p.description, success_url: p.successUrl, callback_url: p.callbackUrl });
+  createInvoice(p: (Dollars | OwnPrice) & { orderId: string; network: string; coin: string; description?: string; successUrl?: string; callbackUrl?: string }): Promise<Invoice> {
+    return this.#call('POST', '/v1/invoices', { order_id: p.orderId, amount_usd: p.amountUsd, price_amount: p.priceAmount, price_currency: p.priceCurrency, network: p.network, coin: p.coin, description: p.description, success_url: p.successUrl, callback_url: p.callbackUrl });
   }
   getInvoice(id: string): Promise<Invoice> { return this.#call('GET', `/v1/invoices/${checkId(id)}`); }
   async listInvoices(q: { orderId?: string; status?: string; limit?: number } = {}): Promise<Invoice[]> {

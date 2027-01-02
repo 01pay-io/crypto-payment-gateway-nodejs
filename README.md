@@ -29,6 +29,16 @@ const checkout = await pay.createCheckout({
 // send the buyer to checkout.pay_url
 ```
 
+## Prices in another currency
+
+If your prices are not in dollars, send them as they are. 01Pay converts the price at the current rate when the order is opened, and the buyer sees your price and the exact amount in the coin.
+
+```ts
+const checkout = await pay.createCheckout({ orderId: 'A-1002', priceAmount: 1000, priceCurrency: 'CZK' })
+```
+
+When the order is paid, compare `price_amount` and `price_currency` of the payment with your order. `currencies()` lists the currencies available now.
+
 ## Handle the webhook (Express)
 
 ```ts
@@ -86,6 +96,7 @@ You get the same signed webhook as for a real payment. Before you launch, replac
 | Read a checkout | `getCheckout()` | `GET /v1/checkouts/:id` |
 | Pick a coin on your own page | `pickCoin()` | `POST /v1/checkouts/:id/coin` |
 | Coins, networks and minimums | `coins()` | `GET /v1/coins` |
+| Currencies a price may be in | `currencies()` | `GET /v1/currencies` |
 | Invoice in a chosen coin (H2H) | `createInvoice()` | `POST /v1/invoices` |
 | Read an invoice | `getInvoice()` | `GET /v1/invoices/:id` |
 | Find invoices | `listInvoices()` | `GET /v1/invoices` |

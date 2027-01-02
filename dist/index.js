@@ -40,10 +40,12 @@ export class OnePay {
     }
     /* ── coins ── */
     async coins() { return (await this.#call('GET', '/v1/coins')).items; }
+    /** The currencies a price may be in now, and the dollars for one unit of each. */
+    async currencies() { return (await this.#call('GET', '/v1/currencies')).items; }
     /* ── hosted checkout: send the buyer to pay_url ── */
     /** The same orderId returns the same checkout, a paid or expired one too: look at status, and use a new orderId for a new payment. */
     createCheckout(p) {
-        return this.#call('POST', '/v1/checkouts', { order_id: p.orderId, amount_usd: p.amountUsd, description: p.description, coins: p.coins, success_url: p.successUrl, cancel_url: p.cancelUrl, callback_url: p.callbackUrl });
+        return this.#call('POST', '/v1/checkouts', { order_id: p.orderId, amount_usd: p.amountUsd, price_amount: p.priceAmount, price_currency: p.priceCurrency, description: p.description, coins: p.coins, success_url: p.successUrl, cancel_url: p.cancelUrl, callback_url: p.callbackUrl });
     }
     getCheckout(id) { return this.#call('GET', `/v1/checkouts/${checkId(id)}`); }
     /** H2H: open the invoice for the coin the buyer picked on your own page. */
@@ -70,7 +72,7 @@ export class OnePay {
     }
     /* ── invoices (H2H with the coin chosen up front) ── */
     createInvoice(p) {
-        return this.#call('POST', '/v1/invoices', { order_id: p.orderId, amount_usd: p.amountUsd, network: p.network, coin: p.coin, description: p.description, success_url: p.successUrl, callback_url: p.callbackUrl });
+        return this.#call('POST', '/v1/invoices', { order_id: p.orderId, amount_usd: p.amountUsd, price_amount: p.priceAmount, price_currency: p.priceCurrency, network: p.network, coin: p.coin, description: p.description, success_url: p.successUrl, callback_url: p.callbackUrl });
     }
     getInvoice(id) { return this.#call('GET', `/v1/invoices/${checkId(id)}`); }
     async listInvoices(q = {}) {

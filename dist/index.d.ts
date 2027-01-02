@@ -8,7 +8,7 @@ export type Coin = {
     native: boolean;
     memo: string | null;
 };
-export type Invoice = {
+export type Invoice = PriceView & {
     id: string;
     order_id: string;
     checkout_id: string | null;
@@ -34,7 +34,28 @@ export type Invoice = {
     success_url: string | null;
     pay_url: string;
 };
-export type Checkout = {
+/** On an order opened in another currency: its price and the rate used, dollars for one unit. */
+type PriceView = {
+    price_amount?: number;
+    price_currency?: string;
+    price_rate?: number;
+};
+type Dollars = {
+    amountUsd: number;
+    priceAmount?: undefined;
+    priceCurrency?: undefined;
+};
+/** A price in the shop's own currency; the gateway turns it into dollars once, when the order is opened. */
+type OwnPrice = {
+    priceAmount: number;
+    priceCurrency: string;
+    amountUsd?: undefined;
+};
+export type Currency = {
+    currency: string;
+    usd: number;
+};
+export type Checkout = PriceView & {
     id: string;
     order_id: string;
     status: string;
@@ -106,10 +127,11 @@ export declare class OnePay {
     #private;
     constructor(apiKey: string, opts: ClientOptions);
     coins(): Promise<Coin[]>;
+    /** The currencies a price may be in now, and the dollars for one unit of each. */
+    currencies(): Promise<Currency[]>;
     /** The same orderId returns the same checkout, a paid or expired one too: look at status, and use a new orderId for a new payment. */
-    createCheckout(p: {
+    createCheckout(p: (Dollars | OwnPrice) & {
         orderId: string;
-        amountUsd: number;
         description?: string;
         coins?: string[];
         successUrl?: string;
@@ -127,9 +149,8 @@ export declare class OnePay {
         limit?: number;
         before?: string;
     }): Promise<StaticDeposit[]>;
-    createInvoice(p: {
+    createInvoice(p: (Dollars | OwnPrice) & {
         orderId: string;
-        amountUsd: number;
         network: string;
         coin: string;
         description?: string;
